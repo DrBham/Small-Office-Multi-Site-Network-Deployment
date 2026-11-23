@@ -35,9 +35,17 @@ The lab demonstrates:
 | ISP ↔ Branch | `10.255.10.4/30` | ISP `.5` · Branch `.6` |
 | Management (`ether1`) | `192.168.56.0/24` | VirtualBox Host-Only, DHCP |
 
-**Static routes:** HQ → `172.22.20.0/27` via `10.255.10.2` · Branch → `172.22.10.0/26` via `10.255.10.5` · ISP holds routes to both LANs.
+| Router | Destination | Next hop |
+|---|---|---|
+| HQ | `172.22.20.0/27` | `10.255.10.2` |
+| ISP | `172.22.10.0/26` | `10.255.10.1` |
+| ISP | `172.22.20.0/27` | `10.255.10.6` |
+| Branch | `172.22.10.0/26` | `10.255.10.5` |
+| Branch | `10.255.10.1/32` (HQ WAN, for DST-NAT HTTP) | `10.255.10.5` |
 
-**Stack:** GNS3 + GNS3 VM, Oracle VirtualBox, MikroTik CHR, VPCS (4 clients), Docker `nginx:alpine`, WinBox / CLI / SSH.
+The ISP router models a **provider-managed private WAN**: it routes between the two sites and enforces the inter-site forwarding policy (ICMP and HTTP only). It does not provide Internet access.
+
+**Stack:** GNS3 2.2.61 + GNS3 VM, Oracle VirtualBox, MikroTik CHR, VPCS (4 clients), Docker `nginx:alpine`, WinBox / CLI / SSH.
 
 ## Validation Results
 
@@ -50,7 +58,8 @@ The lab demonstrates:
 | Firewall negative test (blocked forwarding) | 5/5 dropped, drop counter +5 |
 | SSH management access | Verified on all three routers |
 
-> HTTP tests were sourced from the Branch router (`172.22.20.1`), not from a Branch LAN client.
+> HTTP tests were sourced from the Branch router (`172.22.20.1`) with RouterOS Fetch, not from a Branch LAN client.
+
 
 ## Troubleshooting Scenarios
 
