@@ -60,6 +60,19 @@ The ISP router models a **provider-managed private WAN**: it routes between the 
 
 > HTTP tests were sourced from the Branch router (`172.22.20.1`) with RouterOS Fetch, not from a Branch LAN client.
 
+### Verify It Yourself
+
+Run these on a lab built with the [final configurations](configurations/). Test clients in the original lab were `PC-HQ-01` (`172.22.10.59`) and `PC-BR-01` (`172.22.20.29`).
+
+| Where | Command | Expected result |
+|---|---|---|
+| Any VPCS | `ip dhcp` | Address from the site's DHCP pool, gateway `.1` |
+| `PC-HQ-01` | `ping 172.22.20.29` | 5 replies |
+| `PC-BR-01` | `ping 172.22.10.59` | 5 replies |
+| Each router | `/ip route print` | Static routes from the table above flagged `As` (active static) |
+| Branch router | `/tool fetch url="http://10.255.10.1/" src-address=172.22.20.1 output=none` | `status: finished` (served by HQ Nginx through DST-NAT) |
+| HQ router | `/ip firewall nat print stats` | `NDS-NAT-01` packet counter increases |
+| Each router | `/ip firewall filter print stats` | Rules end with an INPUT and a FORWARD default drop |
 
 ## Troubleshooting Scenarios
 
