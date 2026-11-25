@@ -1,192 +1,84 @@
-<div align="center">
+# Case 02: Firewall Policy Failure
 
-# 🛡️ Case 02 — Firewall Policy Failure
+A misplaced DROP rule on the ISP router blocks ICMP between the sites. All links and routes stay healthy, so the fault only shows up in the firewall rule order and counters.
 
-**NDS-NET-001 · Network Validation & Troubleshooting**  
-PT Nusa Digital Solusi · MikroTik RouterOS 7.23.8 · GNS3
-
-![Status](https://img.shields.io/badge/Case%2002-Completed-16a34a?style=flat-square)
-![Result](https://img.shields.io/badge/Recovery-PASS-16a34a?style=flat-square)
-![Category](https://img.shields.io/badge/Category-Firewall%20FORWARD-d97706?style=flat-square)
-
-*A controlled firewall-policy fault in the simulated ISP router, investigated through connectivity tests, rule-order analysis, and packet counters.*
-
-</div>
-
----
-
-## 🧭 Case at a Glance
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-### 🎯 Objective
-
-Investigate an inter-site ICMP connectivity failure caused by a deliberately inserted firewall rule, identify the root cause, and restore the approved baseline policy.
-
-</td>
-<td width="50%" valign="top">
-
-### 🖥️ Environment
-
-- **Platform:** GNS3, VirtualBox, MikroTik CHR
-- **Router:** `NDS-CHR-ISP`
-- **Affected chain:** `forward`
-- **Clients:** `PC-HQ-01`, `PC-BR-01`
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### 🌐 Network Context
-
-- **HQ LAN:** `172.22.10.0/26`
-- **Branch LAN:** `172.22.20.0/27`
-- **HQ test client:** `172.22.10.59`
-- **Branch test client:** `172.22.20.29`
-
-</td>
-<td width="50%" valign="top">
-
-### ✅ Outcome
-
-- Misordered ICMP DROP rule identified
-- **10 packets / 840 bytes** matched the fault rule
-- Original seven ISP FORWARD rules restored
-- Bidirectional ICMP restored: **5/5 each direction**
-
-</td>
-</tr>
-</table>
-
-## 📁 Configuration Snapshots
-
-| File | Purpose |
+| | |
 |---|---|
-| [`CASE02-BASELINE.rsc`](CASE02-BASELINE.rsc) | ISP RouterOS export before fault injection |
-| [`CASE02-FAULT-INJECTION.rsc`](CASE02-FAULT-INJECTION.rsc) | ISP RouterOS export with the fault rule present |
+| **Router** | `NDS-CHR-ISP` |
+| **Fault** | ICMP DROP rule (HQ LAN → Branch LAN) inserted at position 0 of the FORWARD chain |
+| **Root cause** | The DROP rule is evaluated before the accept rules, including `accept established,related` |
+| **Fix** | Remove the injected rule |
+| **Result** | ICMP 5/5 in each direction after recovery |
 
-> These `.rsc` files are **configuration exports**, not incremental patch scripts. Do not import them into an existing router to toggle the scenario. Review and sanitize exports before publishing; keep binary backups private.
+## Fault Injection
 
-## ⚠️ Fault Injection
-
-The following rule was added on `NDS-CHR-ISP` above the existing FORWARD accept rules:
+The following rule was placed above the seven baseline FORWARD rules (shown as it appears in [`CASE02-FAULT-INJECTION.rsc`](CASE02-FAULT-INJECTION.rsc)):
 
 ```routeros
 chain=forward action=drop protocol=icmp \
-    src-address=172.22.10.0/26 \
-    dst-address=172.22.20.0/27 \
+    src-address=172.22.10.0/26 dst-address=172.22.20.0/27 \
     comment="CASE02-FAULT-DROP-ICMP"
 ```
 
-The rule was observed at position **0**, preceding:
+## Symptoms
 
-- `NDS-ISP-FWD-01` — Accept Established/Related/Untracked
-- `NDS-ISP-FWD-03` — Allow HQ → Branch ICMP
-- `NDS-ISP-FWD-04` — Allow Branch → HQ ICMP
+| Test | Result |
+|---|---|
+| `PC-HQ-01` → `ping 172.22.20.29` | 5 timeouts |
+| `PC-BR-01` → `ping 172.22.10.59` | 5 timeouts |
 
-This deliberately overrides the normal allow policy for matching traffic. Unlike a general firewall outage, the injected rule targets **ICMP packets with source HQ LAN and destination Branch LAN**, rather than all protocols or all traffic.
+![HQ to Branch ping: five timeouts](01-ping-hq-to-branch-failed.png)
 
-## 🔍 Investigation & Evidence
+![Branch to HQ ping: five timeouts](02-ping-branch-to-hq-result.png)
 
-<table>
-<tr>
-<td width="50%" valign="top">
+Unlike Case 01, there is no ICMP error, only silence. That points to a filter, not a missing route.
 
-### 01 · HQ → Branch failure
+## Diagnosis
 
-![HQ to Branch ICMP timeout](01-ping-hq-to-branch-failed.png)
+```routeros
+/ip firewall filter print stats where comment="CASE02-FAULT-DROP-ICMP"
+/ip firewall filter print where chain=forward
+```
 
-`PC-HQ-01` ping to `172.22.20.29`: **5/5 timeout**.
+The fault rule had matched **10 packets / 840 bytes** and sat at position 0, ahead of `NDS-ISP-FWD-01` (established/related) and the ICMP accept rules.
 
-</td>
-<td width="50%" valign="top">
+![Fault rule with 10 matched packets at the top of the FORWARD chain](03-isp-firewall-rule-investigation.png)
 
-### 02 · Branch → HQ failure
+**Why both directions fail:** the rule only matches traffic from HQ to Branch. For HQ → Branch, the echo request is dropped. For Branch → HQ, the request gets through, but the echo reply travels HQ → Branch and is dropped by the same rule. The rule sits above `accept established,related`, so the reply is never accepted early. The 10 matched packets are consistent with 5 dropped requests plus 5 dropped replies.
 
-![Branch to HQ ICMP timeout](02-ping-branch-to-hq-result.png)
-
-`PC-BR-01` ping to `172.22.10.59`: **5/5 timeout**.
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### 03 · ISP firewall investigation
-
-![ISP firewall rule counters and order](03-isp-firewall-rule-investigation.png)
-
-Fault rule: **10 packets / 840 bytes**. The DROP rule appears before the established/related and ICMP accept rules.
-
-</td>
-<td width="50%" valign="top">
-
-### 04 · Firewall recovery
-
-![ISP baseline firewall forward rules restored](04-isp-firewall-rule-recovered.png)
-
-The injected rule was removed. All seven original ISP FORWARD rules remained in their original order.
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### 05 · HQ → Branch restored
-
-![HQ to Branch successful recovery ping](05-ping-hq-to-branch-recovered.png)
-
-`PC-HQ-01` → `172.22.20.29`: **5/5 replies**.
-
-</td>
-<td width="50%" valign="top">
-
-### 06 · Branch → HQ restored
-
-![Branch to HQ successful recovery ping](06-ping-branch-to-hq-recovered.png)
-
-`PC-BR-01` → `172.22.10.59`: **5/5 replies**.
-
-</td>
-</tr>
-</table>
-
-## 🧩 Root Cause Analysis
-
-**Root cause:** An incorrectly prioritized firewall rule, `CASE02-FAULT-DROP-ICMP`, matched ICMP traffic from the HQ LAN to the Branch LAN and discarded it before the intended accept rules could process it.
-
-For **HQ → Branch**, the ICMP Echo Request matched the injected DROP rule. For **Branch → HQ**, the request could proceed in the reverse direction, but its Echo Reply traveled from HQ toward Branch and could match the same higher-priority DROP rule. Because the DROP was above `accept established,related`, tracked reply traffic did not receive the usual early acceptance. The observed bidirectional timeouts and packet counter supported this diagnosis.
-
-## 🔧 Corrective Action
-
-The incident-specific rule was removed from `NDS-CHR-ISP`:
+## Fix and Validation
 
 ```routeros
 /ip firewall filter remove [find where comment="CASE02-FAULT-DROP-ICMP"]
 ```
 
-The existing baseline rules were preserved rather than reordered or recreated.
+The baseline rules were left in their original order.
 
-## ✅ Recovery Validation
-
-| Check | During Fault | After Recovery |
+| Check | During fault | After fix |
 |---|---|---|
-| HQ → Branch (`172.22.10.59` → `172.22.20.29`) | 5 timeouts | 5 replies |
-| Branch → HQ (`172.22.20.29` → `172.22.10.59`) | 5 timeouts | 5 replies |
-| ISP FORWARD policy | Fault DROP at position 0 | Seven baseline rules restored |
+| ISP FORWARD chain | Fault DROP at position 0 | 7 baseline rules |
+| HQ → Branch ICMP | 0/5 | 5/5 |
+| Branch → HQ ICMP | 0/5 | 5/5 |
 
-**Result: PASS.** Bidirectional ICMP connectivity was restored with no observed packet loss in the five-packet tests. The fault was isolated to firewall policy; no addressing, static routes, or physical links were changed for this case.
+![FORWARD chain back to the seven baseline rules](04-isp-firewall-rule-recovered.png)
 
-## 📌 Key Findings
+![HQ to Branch ping: five replies](05-ping-hq-to-branch-recovered.png)
 
-- Firewall rules are processed in order; an early DROP can override a later, more specific ACCEPT.
-- A direction-specific ICMP rule can affect ping initiated in either direction because Echo Request and Echo Reply travel in opposite directions.
-- Filter counters and rule ordering together provide stronger evidence than ping timeouts alone.
-- Removing the injected rule restored the original policy without altering production-style baseline rules.
+![Branch to HQ ping: five replies](06-ping-branch-to-hq-recovered.png)
+
+## Key Takeaways
+
+- RouterOS evaluates filter rules top-down. An early DROP overrides every later ACCEPT.
+- A one-direction rule can break ping both ways, because requests and replies travel opposite directions.
+- Rule counters (`print stats`) confirm which rule is dropping traffic. A timeout alone does not.
+
+## Files
+
+- [`CASE02-BASELINE.rsc`](CASE02-BASELINE.rsc): ISP configuration before the fault
+- [`CASE02-FAULT-INJECTION.rsc`](CASE02-FAULT-INJECTION.rsc): ISP configuration with the fault rule present
+
+Both are full exports for reference, not scripts to import into a running router.
 
 ---
 
-[← Troubleshooting index](../README.md) · [← Main project](../../README.md)
+[Troubleshooting index](../README.md) · [Project overview](../../README.md)
