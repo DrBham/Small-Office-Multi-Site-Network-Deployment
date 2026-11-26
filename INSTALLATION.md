@@ -1,162 +1,73 @@
-# 🧰 Lab Setup & Reproduction Guide
+# Lab Setup Guide
 
-**NDS-NET-001 · Small Office Multi-Site Network Deployment**
+How to rebuild this lab on your own machine. The repository provides the topology and the final RouterOS configurations. It does **not** include VM disks, CHR images, or licenses, so this is a manual setup, not a one-click deployment.
 
-> This document explains how to prepare an environment for studying and rebuilding the simulated NDS network. It is **not** a one-click deployment guide. The repository provides a GNS3 topology definition and RouterOS configuration exports; it does not include virtual machine disks, RouterOS licenses, or a complete running lab.
+[Project overview](README.md) · [Troubleshooting cases](troubleshooting/)
 
-[← Project Overview](README.md) · [Troubleshooting Cases](troubleshooting/)
+## Requirements
 
----
-
-## 🧭 Lab at a Glance
-
-<table>
-<tr><td width="50%" valign="top">
-
-**Network Infrastructure**
-
-- 3 MikroTik CHR routers: HQ, ISP, Branch
-- 2 Ethernet switches
-- 4 VPCS clients (2 per office)
-- 1 Docker Nginx server at HQ
-
-</td><td width="50%" valign="top">
-
-**Reference Environment**
-
-- GNS3 **2.2.61** and GNS3 VM
-- Oracle VirtualBox
-- MikroTik RouterOS CHR **7.23.8**
-- Docker image `nginx:alpine`
-- WinBox / RouterOS CLI / SSH
-
-</td></tr>
-</table>
-
-## 📦 Repository Files
-
-| File | Purpose |
+| Component | Version used in the original lab |
 |---|---|
-| [`assets/network-topology.png`](assets/network-topology.png) | Visual reference for node placement and connections |
-| [`assets/Small-Office-Multi-Site-Network-Deployment.gns3`](assets/Small-Office-Multi-Site-Network-Deployment.gns3) | GNS3 topology/project definition |
-| [`configurations/NDS-CHR-HQ-FINAL.rsc`](configurations/NDS-CHR-HQ-FINAL.rsc) | Final HQ RouterOS text export |
-| [`configurations/NDS-CHR-ISP-FINAL.rsc`](configurations/NDS-CHR-ISP-FINAL.rsc) | Final ISP RouterOS text export |
-| [`configurations/NDS-CHR-BRANCH-FINAL.rsc`](configurations/NDS-CHR-BRANCH-FINAL.rsc) | Final Branch RouterOS text export |
-| [`troubleshooting/`](troubleshooting/) | Three independently documented fault/recovery cases |
+| GNS3 + GNS3 VM | 2.2.61 |
+| Oracle VirtualBox | Host-Only network `192.168.56.0/24` |
+| MikroTik CHR | RouterOS 7.23.8 (3 instances: HQ, ISP, Branch) |
+| VPCS | 4 clients, built into GNS3 |
+| Docker image | `nginx:alpine` (HQ web server) |
+| Management tools | WinBox, SSH |
 
-## 1 · Prepare the Host Environment
+Download CHR images from MikroTik directly. They are not distributed here.
 
-1. Install **GNS3**, **Oracle VirtualBox**, and the **GNS3 VM** appropriate to your host. Enable the GNS3 VM connection in GNS3 settings.
-2. Prepare **three MikroTik CHR instances** compatible with RouterOS 7.23.8. Obtain CHR images and licensing directly through the appropriate MikroTik channels; they are **not distributed** here.
-3. Ensure the GNS3 environment has **VPCS**, Ethernet switch nodes, and a Docker-capable server for `nginx:alpine`. Download the container image separately if required.
-4. Configure a VirtualBox **Host-Only network** using `192.168.56.0/24` for management, with DHCP as required by the local setup. The original lab used dynamic management addressing, so actual IPs may differ.
-5. Keep router management access available through **ether1** while configuring the WAN/LAN interfaces. Avoid exposing the lab management segment to an untrusted network.
+## 1. Prepare the Host
 
-**Prerequisite check:** CHR nodes boot, the management network is reachable, and GNS3 can start the required node types before applying network configuration.
+1. Install GNS3, VirtualBox, and the GNS3 VM, and connect GNS3 to the GNS3 VM.
+2. Create three CHR virtual machines and add them to GNS3 as templates.
+3. Create a VirtualBox Host-Only network `192.168.56.0/24` with DHCP enabled. Each router's `ether1` gets its management address here.
+4. Keep the management network isolated from untrusted networks.
 
-## 2 · Open or Rebuild the Topology
+## 2. Build the Topology
 
-1. Work in a **separate lab copy**, not the original operating project.
-2. In GNS3, use **File → Open Project** and select the supplied `.gns3` file, if supported by your local GNS3 configuration.
-3. Resolve missing templates or node references by mapping them to the locally installed MikroTik CHR, VPCS, switch, and Nginx resources. A `.gns3` file may reference existing VirtualBox VMs or templates that do not exist on another computer.
-4. Compare the diagram with [`network-topology.png`](assets/network-topology.png). Confirm **3 routers, 2 switches, 4 VPCS, 1 HQ server**, with the HQ–ISP–Branch transit and both LANs connected correctly.
-5. Verify **interface-to-link mappings before loading any router configuration**. The final exports assume the interface assignments shown below.
+1. Open [`assets/Small-Office-Multi-Site-Network-Deployment.gns3`](assets/Small-Office-Multi-Site-Network-Deployment.gns3) with **File → Open Project**.
+2. If GNS3 reports missing templates, map them to your local CHR, VPCS, switch, and Docker templates. If the project will not open, rebuild it by hand from [`network-topology.png`](assets/network-topology.png).
+3. Check the result: 3 routers, 2 switches, 4 VPCS, 1 Nginx server.
+4. Check the cabling against this table before loading any configuration. The exports depend on it.
 
-If the project cannot be opened directly because required resources or a project server are missing, **rebuild the nodes and links manually from the diagram**. A portable GNS3 archive or VM disk images are not provided in this repository.
+| Router | `ether1` | `ether2` | `ether3` |
+|---|---|---|---|
+| HQ | Management (DHCP) | `10.255.10.1/30` to ISP | `172.22.10.1/26` HQ LAN |
+| ISP | Management (DHCP) | `10.255.10.2/30` to HQ | `10.255.10.5/30` to Branch |
+| Branch | Management (DHCP) | `10.255.10.6/30` to ISP | `172.22.20.1/27` Branch LAN |
 
-## 3 · Network Addressing Reference
+## 3. Load the Router Configurations
 
-<table>
-<tr><td width="50%" valign="top">
+Use fresh, unconfigured CHR instances only. Importing a full export into a router that already has configuration creates duplicates and can lock you out.
 
-**HQ LAN**
-
-- Network: `172.22.10.0/26`
-- Gateway (`HQ ether3`): `172.22.10.1`
-- DHCP pool: `172.22.10.20–172.22.10.59`
-- Nginx HTTP server: `172.22.10.10/26` (gateway `172.22.10.1`), TCP 80
-
-</td><td width="50%" valign="top">
-
-**Branch LAN**
-
-- Network: `172.22.20.0/27`
-- Gateway (`BRANCH ether3`): `172.22.20.1`
-- DHCP pool: `172.22.20.10–172.22.20.29`
-- No Branch server
-
-</td></tr>
-</table>
-
-| Router | Interface | Address / Role |
-|---|---|---|
-| HQ | `ether1` | VirtualBox Host-Only management via DHCP |
-| HQ | `ether2` | `10.255.10.1/30` → ISP |
-| HQ | `ether3` | `172.22.10.1/26` → HQ LAN |
-| ISP | `ether1` | VirtualBox Host-Only management via DHCP |
-| ISP | `ether2` | `10.255.10.2/30` → HQ |
-| ISP | `ether3` | `10.255.10.5/30` → Branch |
-| BRANCH | `ether1` | VirtualBox Host-Only management via DHCP |
-| BRANCH | `ether2` | `10.255.10.6/30` → ISP |
-| BRANCH | `ether3` | `172.22.20.1/27` → Branch LAN |
-
-### Static Route Reference
-
-| Router | Destination | Next hop |
-|---|---|---|
-| HQ | `172.22.20.0/27` | `10.255.10.2` |
-| ISP | `172.22.10.0/26` | `10.255.10.1` |
-| ISP | `172.22.20.0/27` | `10.255.10.6` |
-| BRANCH | `172.22.10.0/26` | `10.255.10.5` |
-| BRANCH | `10.255.10.1/32` | `10.255.10.5` (HQ WAN HTTP demonstration) |
-
-## 4 · RouterOS Configuration: Safe Approach
-
-**The `.rsc` files are configuration snapshots, not changesets.** Importing them on an already configured router may duplicate objects, conflict with existing settings, or interrupt management access. A plain-text export also does not reproduce every operational state, account password, certificate, or VM setting.
-
-Recommended process for a **disposable test VM only**:
-
-1. Keep a private backup of any existing configuration and retain **GNS3 console access**.
-2. Verify the target CHR version, physical interface numbering, and node identity match the export intended for **HQ**, **ISP**, or **BRANCH**. Review the file text before applying it.
-3. Prepare a **new, otherwise unconfigured CHR** using the appropriate RouterOS configuration procedure; do not reset a working router merely to try this repository.
-4. Inspect the corresponding final `.rsc` and review the import syntax. RouterOS supports a *dry run* in verbose mode for catching syntax issues, for example:
+1. Upload the matching file from [`configurations/`](configurations/) to each router (for example with WinBox **Files**).
+2. Test the file first:
 
    ```routeros
    /import file-name=NDS-CHR-HQ-FINAL.rsc verbose=yes dry-run
    ```
 
-   The file must first be uploaded to the router. Replace the filename with the file appropriate to the target router. A successful dry run **does not guarantee** that all dependencies or interfaces are correct.
-5. If the fresh lab configuration is compatible, apply it using the documented RouterOS import process or configure its sections deliberately through WinBox/CLI. Validate interface mapping, DHCP, routes, firewall rule order, and NAT afterward. Do **not** import the troubleshooting fault snapshots as baseline configurations.
-6. Configure the HQ Docker Nginx container with `172.22.10.10/26`, gateway `172.22.10.1`, and HTTP port 80 according to the local GNS3 Docker networking model. Docker addressing and persistence are not restored by a RouterOS `.rsc` file.
+3. If the dry run shows no errors, import it without `dry-run`. A fresh CHR already runs a DHCP client on `ether1`; if the import reports it as a duplicate, remove the existing client first.
+4. Repeat for `NDS-CHR-ISP-FINAL.rsc` and `NDS-CHR-BRANCH-FINAL.rsc`.
 
-For exact RouterOS import and reset semantics, see [MikroTik Configuration Management](https://help.mikrotik.com/docs/spaces/ROS/pages/328155/Configuration%2BManagement). A reset clears the active configuration and must **not** be used on the functioning original NDS environment.
+Keep GNS3 console access open while importing. If an interface mismatch blocks management access, you can still fix it from the console.
 
-## 5 · Basic Verification
+Do not import the files in `troubleshooting/`. They contain deliberate faults.
 
-Run the following only **after** the topology and intended configurations are in place.
+See [MikroTik Configuration Management](https://help.mikrotik.com/docs/spaces/ROS/pages/328155/Configuration%2BManagement) for import details.
 
-| Check | Expected result |
-|---|---|
-| HQ and Branch VPCS DHCP | Addresses in their respective configured pools, correct `/26` or `/27` gateway |
-| HQ–ISP and ISP–Branch neighbor communication | WAN neighbors reachable |
-| Static routing | Expected routes active in each relevant RouterOS route table |
-| `PC-HQ-01` → `PC-BR-01` | ICMP replies (original lab: 5/5) |
-| `PC-BR-01` → `PC-HQ-01` | ICMP replies (original lab: 5/5) |
-| Router-originated direct HTTP from Branch | HTTP 200 at `http://172.22.10.10/` |
-| Router-originated HQ WAN DST-NAT HTTP from Branch | HTTP 200 at `http://10.255.10.1:80/` |
-| Firewall security controls | INPUT/FORWARD default-drop present; management limited to Host-Only network |
+## 4. Configure the Web Server and Clients
 
-**Validation scope:** HTTP was tested using **RouterOS Fetch on the Branch router**, with source `172.22.20.1`. Direct HTTP requests from a Branch LAN client were **not** independently validated; this reproduction guide does not claim otherwise.
+1. Give the Nginx container a static address: `172.22.10.10/26`, gateway `172.22.10.1`, port 80. RouterOS exports do not configure Docker.
+2. On each VPCS, run `ip dhcp` to get an address from the site's pool.
 
-## 🔒 Scope, Safety & Limitations
+## 5. Verify
 
-- The ISP is a **private simulated transit router**, not the public Internet.
-- No VPN, TLS-protected internal HTTP service, WAN redundancy, or public Internet deployment is included.
-- Do not use the uploaded exports as a security-hardened production configuration.
-- Do not publish RouterOS binary backups, VM disk images, credentials, private keys, or raw secret-bearing exports.
-- VirtualBox VM identities, MAC addresses, DHCP management addresses, template references, and GNS3 runtime environment can differ between machines.
-- Reproducing the topology and importing configuration on a new environment **has not been independently demonstrated** as a turnkey installation.
+Run the checks in [Verify It Yourself](README.md#verify-it-yourself). All of them should pass before you try the troubleshooting cases.
 
----
+## Limitations
 
-[← Project Overview](README.md) · [Explore Troubleshooting](troubleshooting/)
+- This setup was built and tested on one machine. A rebuild on other hardware has not been tested end to end.
+- Management IPs, MAC addresses, and template names will differ on your machine.
+- The configurations are for a lab. Review them before using any part in production.
