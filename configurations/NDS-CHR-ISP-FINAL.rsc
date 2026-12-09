@@ -1,4 +1,4 @@
-# 2026-12-09 21:44:04 by RouterOS 7.23.8
+# 2026-12-10 00:29:13 by RouterOS 7.23.8
 #
 /interface ethernet
 set [ find default-name=ether1 ] disable-running-check=no
@@ -6,12 +6,18 @@ set [ find default-name=ether2 ] disable-running-check=no
 set [ find default-name=ether3 ] disable-running-check=no
 set [ find default-name=ether4 ] disable-running-check=no
 set [ find default-name=ether5 ] disable-running-check=no
+/interface pppoe-server
+add comment="NDS static PPPoE interface for Branch" name=pppoe-branch \
+    service=NDS-WAN user=branch
 /interface list
 add comment="NDS management (VirtualBox Host-Only)" name=MGMT
 add comment="NDS link to HQ" name=SITE-HQ
 add comment="NDS link to Branch" name=SITE-BRANCH
 add comment="NDS all customer-facing links" name=CUSTOMER
 add comment="NDS upstream to Internet (GNS3 NAT)" name=UPLINK
+/ppp profile
+add change-tcp-mss=yes comment="NDS Branch PPPoE" local-address=10.255.10.5 \
+    name=PPP-BRANCH only-one=yes remote-address=10.255.10.6
 /system script
 add dont-require-permissions=no name=nds-export owner=admin policy=\
     ftp,read,write,policy,test source=\
@@ -20,16 +26,20 @@ add dont-require-permissions=no name=nds-export owner=admin policy=\
 add comment="NDS NOC read-only" name=noc-readonly policy="local,ssh,read,test,\
     winbox,!telnet,!ftp,!reboot,!write,!policy,!password,!web,!sniff,!sensitiv\
     e,!api,!romon,!rest-api"
+/ip neighbor discovery-settings
+set discover-interface-list=MGMT
 /interface list member
 add interface=ether1 list=MGMT
 add interface=ether2 list=SITE-HQ
-add interface=ether3 list=SITE-BRANCH
 add interface=ether2 list=CUSTOMER
-add interface=ether3 list=CUSTOMER
 add interface=ether4 list=UPLINK
+add interface=pppoe-branch list=SITE-BRANCH
+add interface=pppoe-branch list=CUSTOMER
+/interface pppoe-server server
+add authentication=chap,mschap2 default-profile=PPP-BRANCH disabled=no \
+    interface=ether3 one-session-per-host=yes service-name=NDS-WAN
 /ip address
 add address=10.255.10.2/30 interface=ether2 network=10.255.10.0
-add address=10.255.10.5/30 interface=ether3 network=10.255.10.4
 /ip dhcp-client
 add add-default-route=no interface=ether1 name=client1
 add comment="NDS-ISP-UPLINK GNS3 NAT" interface=ether4 name=client2 \
@@ -110,6 +120,9 @@ set reverse-proxy disabled=yes
 set winbox address=192.168.56.0/24
 set api disabled=yes
 set api-ssl disabled=yes
+/ppp secret
+add comment="NDS Branch WAN account" name=branch profile=PPP-BRANCH service=\
+    pppoe
 /system clock
 set time-zone-autodetect=no time-zone-name=Asia/Makassar
 /system identity
@@ -117,7 +130,7 @@ set name=NDS-CHR-ISP
 /system ntp client
 set enabled=yes
 /system ntp server
-set enabled=yes
+set enabled=yes use-local-clock=yes
 /system ntp client servers
 add address=time.cloudflare.com
 /system scheduler

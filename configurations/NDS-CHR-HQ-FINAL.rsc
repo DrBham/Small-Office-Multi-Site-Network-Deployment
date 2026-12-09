@@ -1,4 +1,4 @@
-# 2026-12-09 21:44:16 by RouterOS 7.23.8
+# 2026-12-10 00:29:38 by RouterOS 7.23.8
 #
 /interface ethernet
 set [ find default-name=ether1 ] disable-running-check=no
@@ -22,6 +22,8 @@ add dont-require-permissions=no name=nds-export owner=admin policy=\
 add comment="NDS NOC read-only" name=noc-readonly policy="local,ssh,read,test,\
     winbox,!telnet,!ftp,!reboot,!write,!policy,!password,!web,!sniff,!sensitiv\
     e,!api,!romon,!rest-api"
+/ip neighbor discovery-settings
+set discover-interface-list=MGMT
 /interface list member
 add interface=ether1 list=MGMT
 add interface=ether2 list=WAN

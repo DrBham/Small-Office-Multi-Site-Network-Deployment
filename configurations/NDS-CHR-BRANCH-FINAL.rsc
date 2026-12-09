@@ -1,4 +1,4 @@
-# 2026-12-09 21:47:13 by RouterOS 7.23.8
+# 2026-12-10 00:29:49 by RouterOS 7.23.8
 #
 /interface ethernet
 set [ find default-name=ether1 ] disable-running-check=no
@@ -6,6 +6,9 @@ set [ find default-name=ether2 ] disable-running-check=no
 set [ find default-name=ether3 ] disable-running-check=no
 set [ find default-name=ether4 ] disable-running-check=no
 set [ find default-name=ether5 ] disable-running-check=no
+/interface pppoe-client
+add comment="NDS WAN to ISP (PPPoE)" disabled=no interface=ether2 name=\
+    pppoe-out1 service-name=NDS-WAN user=branch
 /interface list
 add comment="NDS management (VirtualBox Host-Only)" name=MGMT
 add comment="NDS link to ISP" name=WAN
@@ -29,12 +32,13 @@ add dont-require-permissions=no name=nds-export owner=admin policy=\
 add comment="NDS NOC read-only" name=noc-readonly policy="local,ssh,read,test,\
     winbox,!telnet,!ftp,!reboot,!write,!policy,!password,!web,!sniff,!sensitiv\
     e,!api,!romon,!rest-api"
+/ip neighbor discovery-settings
+set discover-interface-list=MGMT
 /interface list member
 add interface=ether1 list=MGMT
-add interface=ether2 list=WAN
 add interface=ether3 list=LAN
+add interface=pppoe-out1 list=WAN
 /ip address
-add address=10.255.10.6/30 interface=ether2 network=10.255.10.4
 add address=172.22.20.1/27 interface=ether3 network=172.22.20.0
 /ip dhcp-client
 add add-default-route=no interface=ether1 name=client1

@@ -2,11 +2,11 @@
 
 # Small Office Multi-Site Network Deployment
 
-**Two-site MikroTik network with static routing, Internet access through NAT, a logged stateful firewall, central DNS, time sync, per-user QoS, and service monitoring — built and validated in GNS3**
+**Two-site MikroTik network with static routing, a PPPoE WAN link, Internet access through NAT, a logged stateful firewall, central DNS, time sync, per-user QoS, and service monitoring — built and validated in GNS3**
 
 ![RouterOS](https://img.shields.io/badge/MikroTik-RouterOS%207.23.8-2563eb?style=flat-square)
 ![GNS3](https://img.shields.io/badge/GNS3-2.2.63-0f766e?style=flat-square)
-![Status](https://img.shields.io/badge/Status-In%20progress-ca8a04?style=flat-square)
+![Status](https://img.shields.io/badge/Status-Completed-16a34a?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-64748b?style=flat-square)
 
 </div>
@@ -19,11 +19,12 @@ The lab demonstrates:
 
 - **IP planning** — VLSM subnetting for two LANs, two /30 WAN links, and a separate management network
 - **Routing** — static inter-site routing through ISP transit, plus a default route from each site to the ISP for Internet access
+- **WAN access** — the Branch connects to the ISP over PPPoE with CHAP/MS-CHAPv2 login, as a provider access link would
 - **Services** — DHCP at both sites, a centralized Nginx HTTP server at HQ, HQ as the DNS server for both sites (`intranet.nds.lab`), and NTP time sync from the ISP router, which itself syncs to a public NTP server
 - **Security** — stateful INPUT/FORWARD firewalls built on interface lists and address lists, default-drop rules that write to the log, management access restricted to WinBox/SSH from the management subnet, DST-NAT for HQ HTTP, and masquerade to the Internet with a NAT exemption so traffic between sites keeps its real addresses
 - **QoS** — a PCQ simple queue that splits the Branch bandwidth evenly per user
 - **Operations** — a read-only `noc-readonly` user group, a daily automatic configuration export, and Netwatch monitoring of the HQ web server from the Branch
-- **Troubleshooting** — three controlled fault scenarios, each diagnosed and recovered with evidence
+- **Troubleshooting** — five controlled fault scenarios (link, firewall, route, DNS, PPPoE login), each diagnosed and recovered with evidence
 
 The router features map to the [MikroTik MTCNA](https://mikrotik.com/training) course topics practiced in the companion [MTCNA home labs](https://github.com/DrBham/Mikrotik-HomeLabs-MTCNA) repository.
 
@@ -36,7 +37,7 @@ The router features map to the [MikroTik MTCNA](https://mikrotik.com/training) c
 | HQ LAN | `172.22.10.0/26` | GW `.1` · DHCP `.20–.59` · Nginx `172.22.10.10` |
 | Branch LAN | `172.22.20.0/27` | GW `.1` · DHCP `.10–.29` |
 | HQ ↔ ISP | `10.255.10.0/30` | HQ `.1` · ISP `.2` |
-| ISP ↔ Branch | `10.255.10.4/30` | ISP `.5` · Branch `.6` |
+| ISP ↔ Branch (PPPoE) | `10.255.10.4/30` plan | ISP `.5` · Branch `.6`, assigned by the PPPoE session |
 | Management (`ether1`) | `192.168.56.0/24` | VirtualBox Host-Only, DHCP |
 | Internet uplink (ISP `ether4`) | DHCP from the GNS3 NAT node | `192.168.42.0/24` in the original lab |
 
@@ -50,7 +51,7 @@ The router features map to the [MikroTik MTCNA](https://mikrotik.com/training) c
 | Branch | `172.22.10.0/26` | `10.255.10.5` |
 | Branch | `0.0.0.0/0` (Internet) | `10.255.10.5` |
 
-The ISP router models a **provider-managed WAN**: it routes between the two sites, enforces the inter-site forwarding policy (ICMP, DNS, and HTTP only), and gives both sites Internet access through its own uplink. Each site masquerades its LAN to the Internet; the ISP masquerades again toward the GNS3 NAT node.
+The ISP router models a **provider-managed WAN**: it runs a PPPoE server that logs in the Branch and hands it `10.255.10.6`, routes between the two sites, enforces the inter-site forwarding policy (ICMP, DNS, and HTTP only), and gives both sites Internet access through its own uplink. Each site masquerades its LAN to the Internet; the ISP masquerades again toward the GNS3 NAT node.
 
 **Stack:** GNS3 2.2.63 + GNS3 VM with a NAT node for Internet, Oracle VirtualBox, MikroTik CHR, VPCS (4 clients), Docker `nginx:alpine`, WinBox / CLI / SSH.
 
@@ -102,7 +103,24 @@ The third build connected the ISP to the Internet and added QoS at the Branch. R
 
 ![Branch queue statistics showing two PCQ sub-queues in each direction](assets/stage-2/16-branch-pcq-stats.png)
 
-**Terms:** an *interface list* groups ports by role (for example `WAN`), and an *address list* groups subnets by name, so rules stay readable when a port or subnet changes. *NTP* keeps router clocks in sync so logs from different routers line up. *Netwatch* is a RouterOS tool that probes a host and runs a script when its state changes. *Masquerade* rewrites private source addresses to the router's outgoing address so clients can reach the Internet; a *NAT exemption* is an accept rule placed before it that skips translation for traffic between sites. *PCQ* (Per Connection Queue) creates one sub-queue per client address, so each user gets an equal share of the limit.
+### PPPoE WAN Link
+
+The fourth build replaced the static ISP–Branch link with PPPoE. The addresses stay the same, so routes, address lists, and firewall rules did not change; only the interface-list members moved to the PPPoE interfaces. Neighbor discovery was also limited to the management list. Results were recorded in the lab on 2026-12-09 and 2026-12-10. MAC addresses are redacted in the screenshots.
+
+| Feature | Test | Result |
+|---|---|---|
+| PPPoE server on the ISP | `/interface pppoe-server server print` | Service `NDS-WAN` on `ether3`, CHAP/MS-CHAPv2, one session per host, profile `PPP-BRANCH` ([server](assets/stage-3/01-isp-pppoe-server.png)) |
+| Interface lists follow PPPoE | `/interface list member print` on ISP and Branch | ISP `SITE-BRANCH` and `CUSTOMER` = `pppoe-branch`; Branch `WAN` = `pppoe-out1` ([ISP](assets/stage-3/02-isp-list-members.png), [Branch](assets/stage-3/06-branch-list-members.png)) |
+| Branch login | `/interface pppoe-client monitor pppoe-out1 once` | `connected`, MTU 1492, `10.255.10.6` from the session ([client](assets/stage-3/03-branch-pppoe-connected.png)) |
+| ISP session | `/ppp active print`, `/interface print where name=pppoe-branch` | User `branch` with `10.255.10.6`, static interface `pppoe-branch` running ([session](assets/stage-3/05-isp-ppp-active.png)) |
+| Routes unchanged | `/ip route print` on Branch | Default and HQ routes still `As` via `10.255.10.5`, now reached over `pppoe-out1` ([routes](assets/stage-3/04-branch-routes.png)) |
+| Traffic over PPPoE | Client pings between sites, to `intranet.nds.lab`, to `10.255.10.1`, and to `8.8.8.8` | 5/5, 5/5, 5/5, 5 timeouts (blocked on purpose), 5/5 ([HQ→Branch](assets/stage-3/07-ping-hq-to-branch.png), [Branch→HQ](assets/stage-3/08-ping-branch-to-hq.png), [name](assets/stage-3/09-pc-br-intranet.png), [blocked](assets/stage-3/10-pc-br-wan-blocked.png), [Internet](assets/stage-3/11-pc-br-internet.png)) |
+| Services from the Branch router | Fetch through DST-NAT, Netwatch, NTP | `code: 200`, `up`, `synchronized` to `10.255.10.5` ([Fetch](assets/stage-3/12-branch-fetch-dstnat.png), [Netwatch](assets/stage-3/13-branch-netwatch-up.png), [NTP](assets/stage-3/15-branch-ntp-synced.png)) |
+| ISP firewall sees the new interface | `/ip firewall filter print stats where chain=forward` | Inter-site rules count Branch traffic (`FWD-03` 12 and `FWD-04` 15 packets) ([stats](assets/stage-3/14-isp-forward-stats.png)) |
+
+![Branch PPPoE client connected to the ISP with MTU 1492 and address 10.255.10.6](assets/stage-3/03-branch-pppoe-connected.png)
+
+**Terms:** an *interface list* groups ports by role (for example `WAN`), and an *address list* groups subnets by name, so rules stay readable when a port or subnet changes. *NTP* keeps router clocks in sync so logs from different routers line up. *Netwatch* is a RouterOS tool that probes a host and runs a script when its state changes. *Masquerade* rewrites private source addresses to the router's outgoing address so clients can reach the Internet; a *NAT exemption* is an accept rule placed before it that skips translation for traffic between sites. *PCQ* (Per Connection Queue) creates one sub-queue per client address, so each user gets an equal share of the limit. *PPPoE* (Point-to-Point Protocol over Ethernet) makes the customer router log in with a username and password before the provider gives it an address, as many DSL and fiber services do.
 
 ### Verify It Yourself
 
@@ -125,23 +143,27 @@ Run these on a lab built with the [final configurations](configurations/). Test 
 | `PC-HQ-01` and `PC-BR-01` | `ping 8.8.8.8` | 5 replies (needs a working GNS3 NAT node) |
 | HQ and Branch routers | `/ip firewall nat print stats` | Exemption counter rises on site-to-site pings, masquerade counter on Internet pings |
 | Branch router | `/queue simple print stats` while both Branch clients ping the Internet | `pcq-queues=2/2` |
+| ISP router | `/ppp active print` | Session `branch` with address `10.255.10.6` |
+| Branch router | `/interface pppoe-client monitor pppoe-out1 once` | `status: connected` |
 
 ## Troubleshooting Scenarios
 
-Each case contains a report, baseline and fault-state `.rsc` exports, and six screenshots covering failure, diagnosis, and recovery. The cases were recorded on the first build, before the hardening changes; that configuration is kept under the Git tag [`v1.0`](https://github.com/DrBham/Small-Office-Multi-Site-Network-Deployment/tree/v1.0).
+Each case contains a report, `.rsc` exports of the faulty router, and screenshots covering failure, diagnosis, and recovery. Cases 01–03 were recorded on the first build, before the hardening changes; that configuration is kept under the Git tag [`v1.0`](https://github.com/DrBham/Small-Office-Multi-Site-Network-Deployment/tree/v1.0). Cases 04–05 were recorded on the current build.
 
 | # | Scenario | Injected Fault | Outcome |
 |:-:|---|---|---|
 | 01 | [WAN Link Failure](troubleshooting/scenario-01-wan-link-failure/) | ISP `ether2` disabled | Link restored, ICMP 5/5 both ways |
 | 02 | [Firewall Policy Failure](troubleshooting/scenario-02-firewall-policy-failure/) | DROP rule placed above FORWARD accepts | Rule removed, ICMP 5/5 both ways |
 | 03 | [Static Route Failure](troubleshooting/scenario-03-static-route-failure/) | Wrong next-hop `10.255.10.9` on ISP | Next-hop corrected, ICMP 5/5 both ways |
+| 04 | [DNS Record Failure](troubleshooting/scenario-04-dns-record-failure/) | HQ record `intranet.nds.lab` points to `172.22.10.99` | Record restored, name resolves to `172.22.10.10`, 5/5 |
+| 05 | [PPPoE Authentication Failure](troubleshooting/scenario-05-pppoe-authentication-failure/) | Branch PPPoE password changed on the ISP | Password restored, session up, 5/5 to HQ and Internet |
 
 ## Repository Structure
 
 ```text
-├── assets/             # Topology diagram, GNS3 project file, build screenshots (stage-1/, stage-2/)
+├── assets/             # Topology diagram, GNS3 project file, build screenshots (stage-1/ to stage-3/)
 ├── configurations/     # Final RouterOS exports (HQ, ISP, Branch)
-├── troubleshooting/    # Three fault scenarios with evidence
+├── troubleshooting/    # Five fault scenarios with evidence
 ├── INSTALLATION.md     # Lab setup and reproduction guide
 └── LICENSE
 ```
@@ -158,7 +180,8 @@ See **[INSTALLATION.md](INSTALLATION.md)** to rebuild the lab. The `.gns3` file 
 
 - The PCQ test shows per-user sub-queues, but the 512 kbps limit was not reached: VPCS clients can only send pings, about 23 kbps in total during the test.
 - MikroTik CHR without a paid license limits each interface to about 1 Mbps, which is why the queue limits are small.
-- HQ and Branch take their time from the ISP router, which needs its Internet uplink to stay synchronized.
+- HQ and Branch take their time from the ISP router. The ISP serves NTP from its local clock (`use-local-clock=yes`) and keeps that clock in sync with `time.cloudflare.com`, so clients report stratum 6. Without the uplink, the ISP clock drifts.
+- RouterOS exports leave out the PPPoE password, so it has to be set again after importing the configurations (see [INSTALLATION.md](INSTALLATION.md)).
 
 ## License
 

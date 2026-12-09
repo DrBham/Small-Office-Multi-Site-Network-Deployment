@@ -35,8 +35,8 @@ Download CHR images from MikroTik directly. They are not distributed here.
 | Router | `ether1` | `ether2` | `ether3` | `ether4` |
 |---|---|---|---|---|
 | HQ | Management (DHCP) | `10.255.10.1/30` to ISP | `172.22.10.1/26` HQ LAN | Not used |
-| ISP | Management (DHCP) | `10.255.10.2/30` to HQ | `10.255.10.5/30` to Branch | Internet, DHCP from the NAT node |
-| Branch | Management (DHCP) | `10.255.10.6/30` to ISP | `172.22.20.1/27` Branch LAN | Not used |
+| ISP | Management (DHCP) | `10.255.10.2/30` to HQ | PPPoE server to Branch (`10.255.10.5`) | Internet, DHCP from the NAT node |
+| Branch | Management (DHCP) | PPPoE client to ISP (`10.255.10.6`) | `172.22.20.1/27` Branch LAN | Not used |
 
 ## 3. Load the Router Configurations
 
@@ -57,6 +57,17 @@ Use fresh, unconfigured CHR instances only. Importing a full export into a route
    /user add name=noc group=noc-readonly password=<PASSWORD>
    ```
 
+6. Exports also leave out the PPPoE password. Pick one password and set it on both ends, or the Branch WAN will not come up:
+
+   ```routeros
+   # ISP
+   /ppp secret set [find name=branch] password=<PASSWORD-PPPOE>
+   # Branch
+   /interface pppoe-client set pppoe-out1 password=<PASSWORD-PPPOE>
+   ```
+
+   Check with `/ppp active print` on the ISP: the `branch` session should show `10.255.10.6`.
+
 Keep GNS3 console access open while importing. If an interface mismatch blocks management access, you can still fix it from the console.
 
 Do not import the files in `troubleshooting/`. They contain deliberate faults.
@@ -72,8 +83,21 @@ See [MikroTik Configuration Management](https://help.mikrotik.com/docs/spaces/RO
 
 Run the checks in [Verify It Yourself](README.md#verify-it-yourself). All of them should pass before you try the troubleshooting cases.
 
+## If a Link Fails One Way
+
+In the original lab, one link passed frames from HQ to the ISP but not back after a host restart: the ISP answered ARP, and HQ never received the reply. GNS3 builds each link from local UDP ports. Another program (here the NVIDIA container service, on `127.0.0.1:10010`) had taken a port in the GNS3 range, so Windows sent the link's traffic to that program.
+
+To check, list the owners of the UDP ports GNS3 uses:
+
+```powershell
+Get-NetUDPEndpoint | Where-Object LocalPort -ge 10000 | Sort-Object LocalPort | Select-Object LocalAddress, LocalPort, @{n='Process';e={(Get-Process -Id $_.OwningProcess).ProcessName}}
+```
+
+If a process other than `ubridge` or `VirtualBoxVM` owns a port in the range, move the range in **Edit → Preferences → Server → UDP tunneling port range** (the lab used `30000`–`35000`), then quit GNS3 completely and open the project again.
+
 ## Limitations
 
 - This setup was built and tested on one machine. A rebuild on other hardware has not been tested end to end.
 - Management IPs, MAC addresses, and template names will differ on your machine.
+- Stop all GNS3 nodes before you shut down or restart the host, and start them again afterwards. Links can stay broken if the host restarts with nodes running.
 - The configurations are for a lab. Review them before using any part in production.
