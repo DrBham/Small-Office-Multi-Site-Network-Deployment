@@ -13,6 +13,7 @@ How to rebuild this lab on your own machine. The repository provides the topolog
 | MikroTik CHR | RouterOS 7.23.8 (3 instances: HQ, ISP, Branch) |
 | VPCS | 4 clients, built into GNS3 |
 | Docker image | `nginx:alpine` (HQ web server) |
+| GNS3 NAT node | Internet uplink for the ISP, runs on the GNS3 VM |
 | Management tools | WinBox, SSH |
 
 Download CHR images from MikroTik directly. They are not distributed here.
@@ -28,14 +29,14 @@ Download CHR images from MikroTik directly. They are not distributed here.
 
 1. Open [`assets/Small-Office-Multi-Site-Network-Deployment.gns3`](assets/Small-Office-Multi-Site-Network-Deployment.gns3) with **File → Open Project**.
 2. If GNS3 reports missing templates, map them to your local CHR, VPCS, switch, and Docker templates. If the project will not open, rebuild it by hand from [`network-topology.png`](assets/network-topology.png).
-3. Check the result: 3 routers, 2 switches, 4 VPCS, 1 Nginx server.
+3. Check the result: 3 routers, 2 switches, 4 VPCS, 1 Nginx server, 1 NAT node. The NAT node needs the GNS3 VM to have Internet access.
 4. Check the cabling against this table before loading any configuration. The exports depend on it.
 
-| Router | `ether1` | `ether2` | `ether3` |
-|---|---|---|---|
-| HQ | Management (DHCP) | `10.255.10.1/30` to ISP | `172.22.10.1/26` HQ LAN |
-| ISP | Management (DHCP) | `10.255.10.2/30` to HQ | `10.255.10.5/30` to Branch |
-| Branch | Management (DHCP) | `10.255.10.6/30` to ISP | `172.22.20.1/27` Branch LAN |
+| Router | `ether1` | `ether2` | `ether3` | `ether4` |
+|---|---|---|---|---|
+| HQ | Management (DHCP) | `10.255.10.1/30` to ISP | `172.22.10.1/26` HQ LAN | Not used |
+| ISP | Management (DHCP) | `10.255.10.2/30` to HQ | `10.255.10.5/30` to Branch | Internet, DHCP from the NAT node |
+| Branch | Management (DHCP) | `10.255.10.6/30` to ISP | `172.22.20.1/27` Branch LAN | Not used |
 
 ## 3. Load the Router Configurations
 

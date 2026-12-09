@@ -1,4 +1,4 @@
-# 2026-12-09 21:08:36 by RouterOS 7.23.8
+# 2026-12-09 21:44:04 by RouterOS 7.23.8
 #
 /interface ethernet
 set [ find default-name=ether1 ] disable-running-check=no
@@ -11,6 +11,7 @@ add comment="NDS management (VirtualBox Host-Only)" name=MGMT
 add comment="NDS link to HQ" name=SITE-HQ
 add comment="NDS link to Branch" name=SITE-BRANCH
 add comment="NDS all customer-facing links" name=CUSTOMER
+add comment="NDS upstream to Internet (GNS3 NAT)" name=UPLINK
 /system script
 add dont-require-permissions=no name=nds-export owner=admin policy=\
     ftp,read,write,policy,test source=\
@@ -25,11 +26,14 @@ add interface=ether2 list=SITE-HQ
 add interface=ether3 list=SITE-BRANCH
 add interface=ether2 list=CUSTOMER
 add interface=ether3 list=CUSTOMER
+add interface=ether4 list=UPLINK
 /ip address
 add address=10.255.10.2/30 interface=ether2 network=10.255.10.0
 add address=10.255.10.5/30 interface=ether3 network=10.255.10.4
 /ip dhcp-client
-add interface=ether1 name=client1
+add add-default-route=no interface=ether1 name=client1
+add comment="NDS-ISP-UPLINK GNS3 NAT" interface=ether4 name=client2 \
+    use-peer-ntp=no
 /ip firewall address-list
 add address=192.168.56.0/24 comment="Management network" list=MGMT-NET
 add address=172.22.10.0/26 comment="HQ LAN" list=HQ-LAN
@@ -83,8 +87,15 @@ add action=accept chain=forward comment=\
     "NDS-ISP-FWD-07 Allow Branch HQ WAN HTTP" connection-state=new \
     dst-address-list=HQ-WAN-WEB dst-port=80 in-interface-list=SITE-BRANCH \
     out-interface-list=SITE-HQ protocol=tcp src-address-list=BRANCH-LAN
-add action=drop chain=forward comment="NDS-ISP-FWD-08 Default Drop" log=yes \
+add action=accept chain=forward comment=\
+    "NDS-ISP-FWD-08 Allow Site Routers to Internet" connection-state=new \
+    in-interface-list=CUSTOMER out-interface-list=UPLINK src-address-list=\
+    SITE-ROUTERS
+add action=drop chain=forward comment="NDS-ISP-FWD-09 Default Drop" log=yes \
     log-prefix=NDS-DROP-FWD
+/ip firewall nat
+add action=masquerade chain=srcnat comment=\
+    "NDS-ISP-NAT-01 Masquerade to Internet" out-interface-list=UPLINK
 /ip route
 add disabled=no distance=1 dst-address=172.22.10.0/26 gateway=10.255.10.1 \
     routing-table=main
@@ -103,8 +114,12 @@ set api-ssl disabled=yes
 set time-zone-autodetect=no time-zone-name=Asia/Makassar
 /system identity
 set name=NDS-CHR-ISP
+/system ntp client
+set enabled=yes
 /system ntp server
-set enabled=yes use-local-clock=yes
+set enabled=yes
+/system ntp client servers
+add address=time.cloudflare.com
 /system scheduler
 add interval=1d name=NDS-DAILY-EXPORT on-event=nds-export policy=\
     ftp,read,write,policy,test start-date=2026-12-09 start-time=02:00:00
