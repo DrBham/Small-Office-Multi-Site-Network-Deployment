@@ -116,6 +116,7 @@ The fourth build replaced the static ISP–Branch link with PPPoE. The addresses
 | Routes unchanged | `/ip route print` on Branch | Default and HQ routes still `As` via `10.255.10.5`, now reached over `pppoe-out1` ([routes](assets/stage-3/04-branch-routes.png)) |
 | Traffic over PPPoE | Client pings between sites, to `intranet.nds.lab`, to `10.255.10.1`, and to `8.8.8.8` | 5/5, 5/5, 5/5, 5 timeouts (blocked on purpose), 5/5 ([HQ→Branch](assets/stage-3/07-ping-hq-to-branch.png), [Branch→HQ](assets/stage-3/08-ping-branch-to-hq.png), [name](assets/stage-3/09-pc-br-intranet.png), [blocked](assets/stage-3/10-pc-br-wan-blocked.png), [Internet](assets/stage-3/11-pc-br-internet.png)) |
 | Services from the Branch router | Fetch through DST-NAT, Netwatch, NTP | `code: 200`, `up`, `synchronized` to `10.255.10.5` ([Fetch](assets/stage-3/12-branch-fetch-dstnat.png), [Netwatch](assets/stage-3/13-branch-netwatch-up.png), [NTP](assets/stage-3/15-branch-ntp-synced.png)) |
+| Site clocks after the change | `/system ntp client print` on HQ and ISP | HQ `synchronized` to `10.255.10.2`, stratum 6; the ISP serves its own clock (`using-local-clock`, stratum 5) ([HQ](assets/stage-3/16-hq-ntp-synced.png), [ISP](assets/stage-3/17-isp-ntp-local-clock.png)) |
 | ISP firewall sees the new interface | `/ip firewall filter print stats where chain=forward` | Inter-site rules count Branch traffic (`FWD-03` 12 and `FWD-04` 15 packets) ([stats](assets/stage-3/14-isp-forward-stats.png)) |
 
 ![Branch PPPoE client connected to the ISP with MTU 1492 and address 10.255.10.6](assets/stage-3/03-branch-pppoe-connected.png)
@@ -180,7 +181,7 @@ See **[INSTALLATION.md](INSTALLATION.md)** to rebuild the lab. The `.gns3` file 
 
 - The PCQ test shows per-user sub-queues, but the 512 kbps limit was not reached: VPCS clients can only send pings, about 23 kbps in total during the test.
 - MikroTik CHR without a paid license limits each interface to about 1 Mbps, which is why the queue limits are small.
-- HQ and Branch take their time from the ISP router. The ISP serves NTP from its local clock (`use-local-clock=yes`) and keeps that clock in sync with `time.cloudflare.com`, so clients report stratum 6. Without the uplink, the ISP clock drifts.
+- HQ and Branch take their time from the ISP router, which serves its own clock (`use-local-clock=yes`). In the final build the ISP's NTP client reported `using-local-clock` instead of following `time.cloudflare.com`, with an offset of about 6.3 seconds. The three routers agree with each other, so their logs line up, but they can be a few seconds off real time. With `use-local-clock=no`, the ISP synced to Cloudflare, but HQ and Branch stayed at `waiting`.
 - RouterOS exports leave out the PPPoE password, so it has to be set again after importing the configurations (see [INSTALLATION.md](INSTALLATION.md)).
 
 ## License
