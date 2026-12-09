@@ -104,7 +104,7 @@ Run these on a lab built with the [final configurations](configurations/). Test 
 
 ## Troubleshooting Scenarios
 
-Each case contains a report, baseline and fault-state `.rsc` exports, and six screenshots covering failure, diagnosis, and recovery. The cases were recorded on the first build, before the hardening changes; that configuration is kept under the Git tag [`v1.0`](https://github.com/DrBham/Small-Office-Network-Integration-Mikrotik/tree/v1.0).
+Each case contains a report, baseline and fault-state `.rsc` exports, and six screenshots covering failure, diagnosis, and recovery. The cases were recorded on the first build, before the hardening changes; that configuration is kept under the Git tag [`v1.0`](https://github.com/DrBham/Small-Office-Multi-Site-Network-Deployment/tree/v1.0).
 
 | # | Scenario | Injected Fault | Outcome |
 |:-:|---|---|---|
