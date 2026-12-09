@@ -8,7 +8,7 @@ How to rebuild this lab on your own machine. The repository provides the topolog
 
 | Component | Version used in the original lab |
 |---|---|
-| GNS3 + GNS3 VM | 2.2.61 |
+| GNS3 + GNS3 VM | 2.2.63 (GUI and VM versions must match) |
 | Oracle VirtualBox | Host-Only network `192.168.56.0/24` |
 | MikroTik CHR | RouterOS 7.23.8 (3 instances: HQ, ISP, Branch) |
 | VPCS | 4 clients, built into GNS3 |
@@ -49,7 +49,12 @@ Use fresh, unconfigured CHR instances only. Importing a full export into a route
    ```
 
 3. If the dry run shows no errors, import it without `dry-run`. A fresh CHR already runs a DHCP client on `ether1`; if the import reports it as a duplicate, remove the existing client first.
-4. Repeat for `NDS-CHR-ISP-FINAL.rsc` and `NDS-CHR-BRANCH-FINAL.rsc`.
+4. Repeat for `NDS-CHR-ISP-FINAL.rsc` and `NDS-CHR-BRANCH-FINAL.rsc`. Import the ISP first: HQ and Branch take their time from it over NTP.
+5. Exports do not contain user accounts. Create the read-only NOC user on each router with your own password:
+
+   ```routeros
+   /user add name=noc group=noc-readonly password=<PASSWORD>
+   ```
 
 Keep GNS3 console access open while importing. If an interface mismatch blocks management access, you can still fix it from the console.
 

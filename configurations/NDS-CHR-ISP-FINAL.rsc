@@ -1,4 +1,4 @@
-# 2026-11-01 15:01:32 by RouterOS 7.23.8
+# 2026-12-09 21:08:36 by RouterOS 7.23.8
 #
 /interface ethernet
 set [ find default-name=ether1 ] disable-running-check=no
@@ -6,11 +6,39 @@ set [ find default-name=ether2 ] disable-running-check=no
 set [ find default-name=ether3 ] disable-running-check=no
 set [ find default-name=ether4 ] disable-running-check=no
 set [ find default-name=ether5 ] disable-running-check=no
+/interface list
+add comment="NDS management (VirtualBox Host-Only)" name=MGMT
+add comment="NDS link to HQ" name=SITE-HQ
+add comment="NDS link to Branch" name=SITE-BRANCH
+add comment="NDS all customer-facing links" name=CUSTOMER
+/system script
+add dont-require-permissions=no name=nds-export owner=admin policy=\
+    ftp,read,write,policy,test source=\
+    ":local n [/system identity get name]; /export file=(\"auto-\" . \$n)"
+/user group
+add comment="NDS NOC read-only" name=noc-readonly policy="local,ssh,read,test,\
+    winbox,!telnet,!ftp,!reboot,!write,!policy,!password,!web,!sniff,!sensitiv\
+    e,!api,!romon,!rest-api"
+/interface list member
+add interface=ether1 list=MGMT
+add interface=ether2 list=SITE-HQ
+add interface=ether3 list=SITE-BRANCH
+add interface=ether2 list=CUSTOMER
+add interface=ether3 list=CUSTOMER
 /ip address
 add address=10.255.10.2/30 interface=ether2 network=10.255.10.0
 add address=10.255.10.5/30 interface=ether3 network=10.255.10.4
 /ip dhcp-client
 add interface=ether1 name=client1
+/ip firewall address-list
+add address=192.168.56.0/24 comment="Management network" list=MGMT-NET
+add address=172.22.10.0/26 comment="HQ LAN" list=HQ-LAN
+add address=172.22.20.0/27 comment="Branch LAN" list=BRANCH-LAN
+add address=172.22.10.10 comment="HQ Nginx" list=SRV-WEB
+add address=172.22.10.1 comment="HQ router DNS" list=HQ-DNS
+add address=10.255.10.1 comment="HQ WAN DST-NAT HTTP" list=HQ-WAN-WEB
+add address=10.255.10.1 comment="HQ WAN" list=SITE-ROUTERS
+add address=10.255.10.6 comment="Branch WAN" list=SITE-ROUTERS
 /ip firewall filter
 add action=accept chain=input comment=\
     "NDS-ISP-INPUT-01 Allow Established Related" connection-state=\
@@ -18,17 +46,18 @@ add action=accept chain=input comment=\
 add action=drop chain=input comment="NDS-ISP-INPUT-02 Drop Invalid" \
     connection-state=invalid
 add action=accept chain=input comment=\
-    "NDS-ISP-INPUT-03 Allow WinBox Management" dst-port=8291 in-interface=\
-    ether1 protocol=tcp src-address=192.168.56.0/24
-add action=accept chain=input comment="NDS-ISP-INPUT-04 Allow SSH Management" \
-    dst-port=22 in-interface=ether1 protocol=tcp src-address=192.168.56.0/24
+    "NDS-ISP-INPUT-03 Allow WinBox SSH Management" dst-port=22,8291 \
+    in-interface-list=MGMT protocol=tcp src-address-list=MGMT-NET
 add action=accept chain=input comment=\
-    "NDS-ISP-INPUT-05 Allow ICMP HQ Neighbor" in-interface=ether2 protocol=\
-    icmp src-address=10.255.10.1
+    "NDS-ISP-INPUT-04 Allow ICMP Site Routers" in-interface-list=CUSTOMER \
+    protocol=icmp src-address-list=SITE-ROUTERS
 add action=accept chain=input comment=\
-    "NDS-ISP-INPUT-06 Allow ICMP Branch Neighbor" in-interface=ether3 \
-    protocol=icmp src-address=10.255.10.6
-add action=drop chain=input comment="NDS-ISP-INPUT-07 Default Drop"
+    "NDS-ISP-INPUT-05 Allow NTP Site Routers" dst-port=123 in-interface-list=\
+    CUSTOMER protocol=udp src-address-list=SITE-ROUTERS
+add action=drop chain=input comment=\
+    "NDS-ISP-INPUT-06 Drop Other Management No Log" in-interface-list=MGMT
+add action=drop chain=input comment="NDS-ISP-INPUT-07 Default Drop" log=yes \
+    log-prefix=NDS-DROP-IN
 add action=accept chain=forward comment=\
     "NDS-ISP-FWD-01 Allow Established Related" connection-state=\
     established,related,untracked
@@ -36,21 +65,26 @@ add action=drop chain=forward comment="NDS-ISP-FWD-02 Drop Invalid" \
     connection-state=invalid
 add action=accept chain=forward comment=\
     "NDS-ISP-FWD-03 Allow HQ to Branch ICMP" connection-state=new \
-    dst-address=172.22.20.0/27 in-interface=ether2 out-interface=ether3 \
-    protocol=icmp src-address=172.22.10.0/26
+    dst-address-list=BRANCH-LAN in-interface-list=SITE-HQ out-interface-list=\
+    SITE-BRANCH protocol=icmp src-address-list=HQ-LAN
 add action=accept chain=forward comment=\
     "NDS-ISP-FWD-04 Allow Branch to HQ ICMP" connection-state=new \
-    dst-address=172.22.10.0/26 in-interface=ether3 out-interface=ether2 \
-    protocol=icmp src-address=172.22.20.0/27
+    dst-address-list=HQ-LAN in-interface-list=SITE-BRANCH out-interface-list=\
+    SITE-HQ protocol=icmp src-address-list=BRANCH-LAN
 add action=accept chain=forward comment=\
-    "NDS-ISP-FWD-05 Allow Branch Direct HTTP" connection-state=new \
-    dst-address=172.22.10.10 dst-port=80 in-interface=ether3 out-interface=\
-    ether2 protocol=tcp src-address=172.22.20.0/27
+    "NDS-ISP-FWD-05 Allow Branch DNS to HQ" connection-state=new \
+    dst-address-list=HQ-DNS dst-port=53 in-interface-list=SITE-BRANCH \
+    out-interface-list=SITE-HQ protocol=udp src-address-list=BRANCH-LAN
 add action=accept chain=forward comment=\
-    "NDS-ISP-FWD-06 Allow Branch HQ WAN HTTP" connection-state=new \
-    dst-address=10.255.10.1 dst-port=80 in-interface=ether3 out-interface=\
-    ether2 protocol=tcp src-address=172.22.20.0/27
-add action=drop chain=forward comment="NDS-ISP-FWD-07 Default Drop"
+    "NDS-ISP-FWD-06 Allow Branch Direct HTTP" connection-state=new \
+    dst-address-list=SRV-WEB dst-port=80 in-interface-list=SITE-BRANCH \
+    out-interface-list=SITE-HQ protocol=tcp src-address-list=BRANCH-LAN
+add action=accept chain=forward comment=\
+    "NDS-ISP-FWD-07 Allow Branch HQ WAN HTTP" connection-state=new \
+    dst-address-list=HQ-WAN-WEB dst-port=80 in-interface-list=SITE-BRANCH \
+    out-interface-list=SITE-HQ protocol=tcp src-address-list=BRANCH-LAN
+add action=drop chain=forward comment="NDS-ISP-FWD-08 Default Drop" log=yes \
+    log-prefix=NDS-DROP-FWD
 /ip route
 add disabled=no distance=1 dst-address=172.22.10.0/26 gateway=10.255.10.1 \
     routing-table=main
@@ -65,5 +99,12 @@ set reverse-proxy disabled=yes
 set winbox address=192.168.56.0/24
 set api disabled=yes
 set api-ssl disabled=yes
+/system clock
+set time-zone-autodetect=no time-zone-name=Asia/Makassar
 /system identity
 set name=NDS-CHR-ISP
+/system ntp server
+set enabled=yes use-local-clock=yes
+/system scheduler
+add interval=1d name=NDS-DAILY-EXPORT on-event=nds-export policy=\
+    ftp,read,write,policy,test start-date=2026-12-09 start-time=02:00:00

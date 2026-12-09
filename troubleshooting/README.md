@@ -2,6 +2,8 @@
 
 Three faults were injected into the working network, one at a time, on the ISP router. Each was diagnosed from RouterOS output and fixed, then the fix was confirmed with ping tests in both directions.
 
+These cases were recorded on the first build, before the firewall was rebuilt with interface and address lists. Rule names and numbers in the reports match the case `.rsc` files and the Git tag [`v1.0`](https://github.com/DrBham/Small-Office-Network-Integration-Mikrotik/tree/v1.0), not the current files in `configurations/`.
+
 | # | Case | Fault | How it was found | Result |
 |:-:|---|---|---|---|
 | 01 | [WAN Link Failure](scenario-01-wan-link-failure/) | ISP `ether2` disabled | Interface `X`, route to HQ inactive | ICMP 5/5 both ways |
